@@ -9,7 +9,7 @@
   mem.py latest [-n 20] [-s 会话片段]
   mem.py stats
 """
-import argparse, glob, json, os, sqlite3, subprocess, sys, time
+import re, argparse, glob, json, os, sqlite3, subprocess, sys, time
 
 SESS = os.environ.get('PL_SESSIONS', os.path.expanduser('~/.dsh/sessions'))
 DB = os.environ.get('PL_MEMDB', os.path.expanduser('~/.dsh/mem/phone-lab.sqlite'))
@@ -17,6 +17,12 @@ NOISE = ('<system-reminder>', 'Current runtime context', 'Time sampled',
          'A skill is a reusable', '<available_skills>',
          'This is an automatically generated checkpoint')
 SNIP = 240
+CJK = re.compile(r'([\u4e00-\u9fff])')
+
+def cjk_space(s):
+    """把中文逐字拆开，解决 trigram 把整句当短语、2 字词搜不到的问题。"""
+    return ' '.join(CJK.sub(r' \1 ', s or '').split())
+
 
 
 def conn():
@@ -25,9 +31,8 @@ def conn():
     c.execute('PRAGMA journal_mode=WAL')
     c.executescript("""
     CREATE TABLE IF NOT EXISTS files(path TEXT PRIMARY KEY, mtime REAL, size INT, sid TEXT);
-    CREATE TABLE IF NOT EXISTS msgs(sid TEXT, seq REAL, role TEXT, t REAL, body TEXT);
-    CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(body, content='msgs',
-        content_rowid='rowid', tokenize='trigram');
+    CREATE TABLE IF NOT EXISTS msgs(rid INTEGER PRIMARY KEY AUTOINCREMENT, sid TEXT, seq REAL, role TEXT, t REAL, body TEXT);
+    CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(body_ix, tokenize='unicode61');
     CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
     """)
     return c
@@ -48,7 +53,7 @@ def text_of(d):
 def build(full=False, only=None, sidlist=None):
     c = conn()
     if full:
-        c.execute('DELETE FROM msgs'); c.execute("INSERT INTO fts(fts) VALUES('rebuild')"); c.execute('DELETE FROM files')
+        c.execute('DELETE FROM msgs'); c.execute('DELETE FROM fts'); c.execute('DELETE FROM files')
     pat = os.path.join(SESS, '*', f'*{only}*', 'session*.jsonl.zstd') if only else os.path.join(SESS, '*', '*', 'session*.jsonl.zstd')
     files = glob.glob(pat)
     if sidlist:
@@ -80,12 +85,16 @@ def build(full=False, only=None, sidlist=None):
             if not body or body.startswith(NOISE):
                 continue
             role = '我' if e.get('type', '').endswith('user/message') else 'AI'
-            rows.append((sid, float(e.get('seq') or 0), role, float(e.get('time') or 0), body))
+            rows.append((sid, float(e.get('seq') or 0), role, float(e.get('time') or 0), body, cjk_space(body)))
+        old=[r[0] for r in c.execute('SELECT rid FROM msgs WHERE sid=?', (sid,))]
+        for rid in old:
+            c.execute('DELETE FROM fts WHERE rowid=?', (rid,))
         c.execute('DELETE FROM msgs WHERE sid=?', (sid,))
-        c.executemany('INSERT INTO msgs(sid,seq,role,t,body) VALUES(?,?,?,?,?)', rows)
+        for sid_, seq_, role_, t_, body_, *_ in rows:
+            cur=c.execute('INSERT INTO msgs(sid,seq,role,t,body) VALUES(?,?,?,?,?)',(sid_,seq_,role_,t_,body_))
+            c.execute('INSERT INTO fts(rowid, body_ix) VALUES(?,?)',(cur.lastrowid, cjk_space(body_)))
         c.execute('INSERT OR REPLACE INTO files(path,mtime,size,sid) VALUES(?,?,?,?)', (f, st.st_mtime, st.st_size, sid))
         n_new += 1
-    c.execute("INSERT INTO fts(fts) VALUES('rebuild')")
     c.execute("INSERT OR REPLACE INTO meta(k,v) VALUES('built_at',?)", (str(int(time.time())),))
     c.commit()
     n = c.execute('select count(*) from msgs').fetchone()[0]
@@ -104,7 +113,7 @@ def snip(body, kw=None):
 def search(q, k=8, sid=None, role=None):
     c = conn()
     sql = ("select m.sid,m.seq,m.role,m.body from fts f join msgs m on m.rowid=f.rowid where fts match ? ")
-    args = [q]
+    args = ['"%s"' % cjk_space(q).strip()]
     if sid:
         sql += 'and m.sid like ? '; args.append(f'%{sid}%')
     if role:
@@ -113,7 +122,7 @@ def search(q, k=8, sid=None, role=None):
     try:
         rows = c.execute(sql, args).fetchall()
     except sqlite3.OperationalError:
-        rows = c.execute(sql, ['"%s"' % q.replace('"', ' ')] + args[1:]).fetchall()
+        rows = c.execute(sql, ['"%s"' % cjk_space(q).replace('"', ' ')] + args[1:]).fetchall()
     return [{'sid': s[8:16] if len(s) > 8 else s, 'seq': int(seq), 'role': r, 'text': snip(b, q)}
             for s, seq, r, b in rows]
 
