@@ -1,3 +1,4 @@
+# 本地配置与产物
 config.env
 *.sqlite
 *.sqlite-wal
