@@ -104,3 +104,14 @@ bash selftest.sh         # 逐项自测，全绿即装好
 ## 许可
 
 MIT。见 `LICENSE`。
+
+## 记忆与自主（v0.2）
+
+四个小工具，让长任务不塞满上下文、让经验不白丢：
+
+- `bin/scratch.py` —— 草稿纸，过程落本地 md，即时写
+- `bin/insight.py` —— 洞察必须落成规则
+- `bin/heartbeat.sh` —— 本地心跳，零成本自检
+- `bin/iphonefy.py` —— 给 AI 图加相机缺陷，去"渲染味"
+
+详见 [docs/memory.md](docs/memory.md)。

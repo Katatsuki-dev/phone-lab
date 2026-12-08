@@ -21,3 +21,15 @@
 
 ### 验收
 - 干净克隆 → `bash install.sh && bash selftest.sh` 全绿（EXIT=0），日志见 `docs/quickstart.md` 末尾。
+
+## v0.2.0 — 2026-12-08
+
+### 新增
+- `bin/scratch.py`：草稿纸（`note` 即时写、`close` 落结论并归档），数据目录 `$PLAB_DATA`
+- `bin/insight.py`：洞察→规则（`add` / `rule` / `list`），规则文件开工必读
+- `bin/heartbeat.sh`：本地心跳，查内存/磁盘/进程泄漏/端口，异常才写告警，零模型调用
+- `bin/iphonefy.py`：相机质感滤镜（噪点、色差、暗角、JPEG 压缩）
+- `docs/memory.md`：四个工具的设计理由与用法
+
+### 自测
+- `selftest.sh` 增加 scratch / insight / heartbeat / iphonefy 四段，全部用临时数据目录，不污染用户目录

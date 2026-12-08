@@ -24,6 +24,28 @@ else bad "asr" "未配置 PL_ASR"; fi
 C=$(adb devices 2>/dev/null | grep -c device)
 [ "$C" -ge 1 ] && ok "adb 设备" "$C 台在线" || bad "adb 设备" "没有在线设备"
 
+echo "== scratch（草稿纸，即时写）"
+T=$(mktemp -d); export PLAB_DATA=$T
+S1=$(python3 "$HERE/bin/scratch.py" note "自测即时写" 2>&1 | tail -1)
+case "$S1" in *记下*) ok "note 即时写" "$S1";; *) bad "note 即时写" "$S1";; esac
+S2=$(python3 "$HERE/bin/scratch.py" close "自测收尾" 2>&1 | tail -1)
+[ -f "$PLAB_DATA/conclusions.md" ] && ok "close 落结论" "$(wc -l < "$PLAB_DATA/conclusions.md") 行" || bad "close 落结论" "$S2"
+
+echo "== insight（洞察→规则）"
+I1=$(python3 "$HERE/bin/insight.py" add "自测洞察" 2>&1 | tail -1)
+I2=$(python3 "$HERE/bin/insight.py" rule 1 "Do instead: 自测通过" 2>&1 | tail -1)
+grep -q "自测通过" "$PLAB_DATA/rules.md" 2>/dev/null && ok "规则落盘" "rules.md 有该条" || bad "规则落盘" "$I2"
+
+echo "== heartbeat（本地心跳）"
+H=$(bash "$HERE/bin/heartbeat.sh" 2>&1 | tail -1)
+case "$H" in OK*|ALERT*) ok "心跳可跑" "$H";; *) bad "心跳可跑" "$H";; esac
+
+echo "== iphonefy（相机质感）"
+python3 -c "from PIL import Image; Image.new('RGB',(256,256),(120,160,200)).save('/tmp/pl-test.png')" 2>/dev/null
+python3 "$HERE/bin/iphonefy.py" /tmp/pl-test.png -o "$T/t.jpg" >/dev/null 2>&1 \
+  && ok "滤镜出图" "$(stat -c %s "$T/t.jpg" 2>/dev/null) 字节" || bad "滤镜出图" "失败"
+rm -rf "$T"; unset PLAB_DATA
+
 echo
 [ "$FAIL" = "0" ] && echo "自测全绿 ✅" || echo "自测有红项 ❌"
 exit $FAIL
