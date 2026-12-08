@@ -2,7 +2,8 @@
 # phone-lab 自测：每一块都打印真实数字，不通过就红
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); . "$HERE/config.env" 2>/dev/null || true
-FAIL=0; ok(){ printf '  ✓ %-26s %s\n' "$1" "$2"; }; bad(){ printf '  ✗ %-26s %s\n' "$1" "$2"; FAIL=1; }
+FAIL=0; ok(){ printf '  ✓ %-26s %s\n' "$1" "$2"; }; warn(){ printf '  ~ %-26s %s\n' "$1" "$2"; }
+bad(){ printf '  ✗ %-26s %s\n' "$1" "$2"; FAIL=1; }
 
 echo "== mem（会话记忆索引）"
 OUT=$(python3 "$HERE/bin/mem.py" build 2>&1) && ok "build" "$OUT" || bad "build" "$OUT"
@@ -12,8 +13,12 @@ Q=$(python3 "$HERE/bin/mem.py" search "草稿纸" -k 1 2>/dev/null | head -c 80)
 [ -n "$Q" ] && ok "中文检索" "命中" || bad "中文检索" "没命中（可能没有该词，换词再试）"
 
 echo "== img（NPU 出图后端）"
-M=$(python3 "$HERE/bin/img.py" models 2>&1 | head -c 120)
-case "$M" in \[*) ok "模型列表" "$M";; *) bad "模型列表" "$M";; esac
+M=$(python3 "$HERE/bin/img.py" models 2>&1 | head -c 160)
+case "$M" in
+  \[*) ok "模型列表" "$M";;
+  *未配置*) warn "模型列表" "未配置 PL_TOKEN（可选，填了才测）";;
+  *) bad "模型列表" "$M";;
+esac
 
 echo "== vpipe（媒体流水线）"
 ffmpeg -v error -f lavfi -i "sine=frequency=440:duration=3" -y /tmp/pl-test.wav 2>/dev/null && ok "测试素材" "3 秒正弦波"

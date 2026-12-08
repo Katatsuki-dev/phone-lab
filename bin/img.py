@@ -16,13 +16,23 @@ NEG = ('worst quality, low quality, lowres, bad anatomy, bad hands, extra digits
        'watermark, censored, mosaic, loli, child, childlike, kid')
 
 
+def _token_ok(t):
+    """令牌必须是纯 ASCII；config.env 里的中文占位文本不算。"""
+    return bool(t) and all(ord(c) < 128 for c in t)
+
+
 def req(url, data=None, headers=None, timeout=300, method=None):
     h = {'Content-Type': 'application/json'}
-    if TOKEN:
+    if _token_ok(TOKEN):
         h['Authorization'] = 'Bearer ' + TOKEN
     h.update(headers or {})
     r = urllib.request.Request(url, data=data, headers=h, method=method)
-    return urllib.request.urlopen(r, timeout=timeout).read()
+    try:
+        return urllib.request.urlopen(r, timeout=timeout).read()
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403) and not _token_ok(TOKEN):
+            sys.exit('PL_TOKEN 未配置：请在 config.env 里填 Nightmare 设置页的 36 位令牌')
+        raise
 
 
 def gen(prompt, neg=None, steps=30, cfg=7.0, size=512, seed=-1, outdir='.', n=1):
