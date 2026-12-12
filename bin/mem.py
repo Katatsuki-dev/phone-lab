@@ -12,7 +12,7 @@
 import re, argparse, glob, json, os, sqlite3, subprocess, sys, time
 
 SESS = os.environ.get('PL_SESSIONS', os.path.expanduser('~/.dsh/sessions'))
-DB = os.environ.get('PL_MEMDB', os.path.expanduser('~/.dsh/mem/phone-lab.sqlite'))
+DB = os.environ.get('PL_MEMDB') or os.environ.get('MEM_DB') or os.path.expanduser('~/.dsh/mem/phone-lab.sqlite')
 NOISE = ('<system-reminder>', 'Current runtime context', 'Time sampled',
          'A skill is a reusable', '<available_skills>',
          'This is an automatically generated checkpoint')
