@@ -37,35 +37,49 @@ def _adb(*args, **kw):
     return subprocess.run(ADB + list(args), capture_output=True, text=True, timeout=30, **kw)
 
 
-def find_socket():
+def find_socket(prefer=None):
     out = _adb("shell", "cat /proc/net/unix").stdout
     cands = []
     for line in out.splitlines():
         m = re.search(r"@(\w*devtools_remote\w*)", line)
-        if m:
+        if m and m.group(1) not in cands:
             cands.append(m.group(1))
-    # 优先带 browser/webview 的
-    cands.sort(key=lambda s: (0 if "browser" in s else 1, s))
+    # 优先级：显式 prefer > cromite/chrome（独立内核）> browser（WebView 壳）> 其它
+    def rank(s):
+        if prefer and prefer.lower() in s.lower():
+            return 0
+        if s.startswith("chrome_devtools_remote") or "cromite" in s.lower():
+            return 1
+        if "browser" in s:
+            return 2
+        return 3
+    cands.sort(key=lambda s: (rank(s), s))
     return cands
 
 
-def setup(quiet=False):
-    cands = find_socket()
+def setup(prefer=None, quiet=False):
+    """建转发。prefer 可以是包名/关键词，如 cromite、chrome、browser。"""
+    cands = find_socket(prefer)
     if not cands:
         print("没找到 devtools socket：这个浏览器没开调试", file=sys.stderr)
         return None
-    sock = cands[0]
-    _adb("forward", f"tcp:{PORT}", f"localabstract:{sock}")
+    tried = []
     import urllib.request
-    try:
-        with urllib.request.urlopen(BASE + "/json/version", timeout=6) as r:
-            ver = json.load(r)
-    except Exception as e:
-        print(f"转发失败：{e}", file=sys.stderr)
-        return None
-    if not quiet:
-        print(f"ok  socket={sock}  {ver.get('Browser')}  pkg={ver.get('Android-Package')}")
-    return ver
+    for sock in cands:
+        _adb("forward", f"tcp:{PORT}", f"localabstract:{sock}")
+        try:
+            with urllib.request.urlopen(BASE + "/json/version", timeout=6) as r:
+                ver = json.load(r)
+        except Exception as e:
+            tried.append(f"{sock}: {e}")
+            continue
+        if not quiet:
+            print(f"ok  socket={sock}  {ver.get('Browser')}  pkg={ver.get('Android-Package')}")
+        if tried:
+            print("（跳过了：" + "; ".join(tried) + "）", file=sys.stderr)
+        return ver
+    print("所有 socket 都连不上：" + "; ".join(tried), file=sys.stderr)
+    return None
 
 
 def pages():
@@ -209,7 +223,7 @@ def main():
     cmd = sys.argv[1]
     try:
         if cmd == "setup":
-            return 0 if setup() else 1
+            return 0 if setup(sys.argv[2] if len(sys.argv) > 2 else None) else 1
         if cmd == "list":
             for p in pages():
                 if p.get("type") == "page":
